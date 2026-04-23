@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Campo Eléctrico — Ley de Gauss</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: sans-serif;
+      font-size: 14px;
+      background: #f0f2f5;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      background: #1a237e;
+      color: white;
+      padding: 10px 20px;
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 16px; font-weight: bold; margin: 0; }
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+    /* ── Left column: controls ── */
+    #controls {
+      width: 300px;
+      min-width: 280px;
+      background: white;
+      border-right: 1px solid #ddd;
+      overflow-y: auto;
+      padding: 14px;
+      flex-shrink: 0;
+    }
+    #controls h2 { font-size: 13px; color: #555; text-transform: uppercase; margin-bottom: 10px; }
+    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .row label { flex: 0 0 auto; font-size: 13px; }
+    .row input[type=number] { width: 60px; padding: 4px; border: 1px solid #ccc; border-radius: 4px; }
+    /* Layer cards */
+    .layer-card {
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 10px;
+      background: #fafafa;
+    }
+    .layer-card h3 {
+      font-size: 13px;
+      margin-bottom: 8px;
+      color: #333;
+    }
+    .layer-card select {
+      width: 100%;
+      padding: 4px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      margin-bottom: 8px;
+    }
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-bottom: 6px;
+    }
+    .slider-row label { font-size: 12px; color: #555; }
+    .slider-row input[type=range] { width: 100%; }
+    .slider-row .val { font-size: 12px; color: #1a237e; font-weight: bold; }
+    /* ── Equations panel ── */
+    #equations { margin-top: 14px; border-top: 1px solid #ddd; padding-top: 10px; }
+    #equations h2 { font-size: 13px; color: #555; text-transform: uppercase; margin-bottom: 8px; }
+    .eq-block {
+      background: #f9f9ff;
+      border-left: 3px solid #1a237e;
+      border-radius: 3px;
+      padding: 6px 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .eq-range { font-weight: bold; color: #333; }
+    .eq-type  { color: #555; font-style: italic; margin-left: 6px; }
+    .eq-formula { color: #1a237e; font-family: 'Courier New', monospace; font-size: 11.5px; margin-top: 2px; }
+    /* ── Right column: viz ── */
+    #viz {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #panel-svg {
+      flex: 1;
+      position: relative;
+      border-bottom: 1px solid #ddd;
+      background: white;
+      overflow: hidden;
+    }
+    #panel-svg svg {
+      width: 100%;
+      height: 100%;
+    }
+    #tooltip {
+      position: absolute;
+      background: rgba(0,0,0,0.75);
+      color: white;
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      pointer-events: none;
+      display: none;
+      white-space: pre-wrap;
+      max-width: 220px;
+      z-index: 10;
+    }
+    #panel-chart {
+      flex: 1;
+      position: relative;
+      background: white;
+      padding: 10px;
+      overflow: hidden;
+    }
+    #panel-chart canvas { display: block; }
+    #btn-reset {
+      position: absolute;
+      top: 10px;
+      right: 14px;
+      padding: 4px 10px;
+      font-size: 12px;
+      background: #1a237e;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      z-index: 5;
+    }
+  </style>
+</head>
+<body>
+  <header><h1>Campo Eléctrico de una Esfera — Ley de Gauss</h1></header>
+  <div id="main">
+    <!-- Controls -->
+    <div id="controls">
+      <h2>Configuración</h2>
+      <div class="row">
+        <label for="num-layers">Número de capas:</label>
+        <input type="number" id="num-layers" min="1" max="10" value="2">
+      </div>
+      <div id="layer-cards"></div>
+      <div id="equations"></div>
+    </div>
+    <!-- Visualization -->
+    <div id="viz">
+      <div id="panel-svg">
+        <svg id="svg-section" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagrama de sección transversal de capas esféricas"></svg>
+        <div id="tooltip"></div>
+      </div>
+      <div id="panel-chart">
+        <button id="btn-reset">Reset zoom</button>
+        <canvas id="chart-canvas"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+  <script>
+    // ── PHYSICS ENGINE ──────────────────────────────────────────────
+    const EPS0 = 8.854187817e-12; // F/m
+
+    /**
+     * Takes array of layer configs and returns enriched layer objects.
+     * Computes cumulative Q_enc and surface charges for conductors.
+     * Input: [{type: 'vacuum'|'insulator'|'conductor', thickness, rho?, Q?}]
+     * Output: adds {r1, r2, Q_enc_in, Q_enc_out, Q_inner_surface?, Q_outer_surface?}
+     */
+    function computeLayers(configs) {
+      const layers = [];
+      let r = 0;
+      let Q_enc = 0;
+
+      for (const cfg of configs) {
+        const r1 = r;
+        const r2 = r + cfg.thickness;
+        const layer = { ...cfg, r1, r2 };
+
+        if (cfg.type === 'vacuum') {
+          layer.Q_enc_in  = Q_enc;
+          layer.Q_enc_out = Q_enc;
+
+        } else if (cfg.type === 'insulator') {
+          const rho = cfg.rho ?? 0;
+          const dQ = rho * (4 * Math.PI / 3) * (r2 ** 3 - r1 ** 3);
+          layer.Q_enc_in  = Q_enc;
+          layer.Q_enc_out = Q_enc + dQ;
+          Q_enc += dQ;
+
+        } else if (cfg.type === 'conductor') {
+          const Qcond = cfg.Q ?? 0;
+          layer.Q_enc_in        = Q_enc;
+          layer.Q_inner_surface = -Q_enc;
+          layer.Q_outer_surface = Qcond + Q_enc;
+          layer.Q_enc_out       = Q_enc + Qcond;
+          Q_enc += Qcond;
+        }
+
+        layers.push(layer);
+        r = r2;
+      }
+
+      return layers;
+    }
+
+    /**
+     * Returns E (V/m) at radius r given computed layers.
+     * Returns 0 for r<=0 and inside conductor material.
+     */
+    function computeEField(layers, r) {
+      if (r <= 0) return 0;
+
+      for (const layer of layers) {
+        if (r >= layer.r1 && r < layer.r2) {
+          if (layer.type === 'conductor') return 0;
+
+          let Q_enc_r;
+          if (layer.type === 'vacuum') {
+            Q_enc_r = layer.Q_enc_in;
+          } else {
+            const rho = layer.rho ?? 0;
+            Q_enc_r = layer.Q_enc_in + rho * (4 * Math.PI / 3) * (r ** 3 - layer.r1 ** 3);
+          }
+          return Q_enc_r / (4 * Math.PI * EPS0 * r * r);
+        }
+      }
+
+      // Outside all layers
+      const Q_total = layers.length > 0 ? layers[layers.length - 1].Q_enc_out : 0;
+      return Q_total / (4 * Math.PI * EPS0 * r * r);
+    }
+
+    /**
+     * Generates {r, E} pairs for plotting.
+     * Adds dense points near conductor surfaces to show discontinuities.
+     */
+    function generateCurve(layers) {
+      const R_total = layers.length > 0 ? layers[layers.length - 1].r2 : 1; // 1m default when no layers defined
+      const R_max   = R_total * 1.5;
+      const minInterval = layers.reduce((m, l) => Math.min(m, l.r2 - l.r1), R_total);
+      const eps     = Math.min(R_total, minInterval) * 1e-5;
+
+      const boundaries = [0, ...layers.map(l => l.r2), R_max];
+
+      const N_BASE = 80;
+      const points = [];
+
+      for (let i = 0; i < boundaries.length - 1; i++) {
+        const a = boundaries[i];
+        const b = boundaries[i + 1];
+        if (b - a < 1e-12) continue;
+
+        points.push({ r: a + eps, E: computeEField(layers, a + eps) });
+
+        for (let k = 1; k < N_BASE; k++) {
+          const rv = a + (b - a) * (k / N_BASE);
+          points.push({ r: rv, E: computeEField(layers, rv) });
+        }
+
+        points.push({ r: b - eps, E: computeEField(layers, b - eps) });
+      }
+
+      points.sort((pa, pb) => pa.r - pb.r);
+      return points;
+    }
+
+    // ── SVG RENDERER ────────────────────────────────────────────────
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    const LAYER_COLORS = {
+      vacuum:         { fill: '#ffffff', stroke: '#bbb' },
+      insulator_pos:  { fill: '#ffcdd2', stroke: '#c62828' },  // rojo para carga positiva
+      insulator_neg:  { fill: '#bbdefb', stroke: '#1976d2' },  // azul para carga negativa
+      insulator_zero: { fill: '#e8eaf6', stroke: '#7986cb' },
+      conductor:      { fill: '#b0bec5', stroke: '#546e7a' },
+    };
+
+    function layerFill(layer) {
+      if (layer.type === 'vacuum')    return LAYER_COLORS.vacuum;
+      if (layer.type === 'conductor') return LAYER_COLORS.conductor;
+      const rho = layer.rho ?? 0;
+      if (rho > 0) return LAYER_COLORS.insulator_pos;
+      if (rho < 0) return LAYER_COLORS.insulator_neg;
+      return LAYER_COLORS.insulator_zero;
+    }
+
+    function makeRng(seed) {
+      let s = seed >>> 0;
+      return () => {
+        s += 0x6D2B79F5;
+        let t = Math.imul(s ^ s >>> 15, 1 | s);
+        t ^= t + Math.imul(t ^ t >>> 7, 61 | t);
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    function insulatorParticles(layer) {
+      const rho = layer.rho ?? 0;
+      if (rho === 0) return [];
+      const vol = (4 * Math.PI / 3) * (layer.r2 ** 3 - layer.r1 ** 3);
+      const n = Math.min(60, Math.max(3, Math.round(Math.abs(rho) * vol * 2)));
+      const rng = makeRng(Math.round(layer.r1 * 1000 + layer.r2 * 100));
+      const positive = rho > 0;
+      return Array.from({ length: n }, () => {
+        const u = rng();
+        const r = Math.cbrt(layer.r1 ** 3 + u * (layer.r2 ** 3 - layer.r1 ** 3));
+        const theta = rng() * Math.PI;
+        return { r, theta, positive };
+      });
+    }
+
+    function conductorSurfaceParticles(radius, charge, side) {
+      if (charge === 0 || radius === 0) return [];
+      const n = Math.min(40, Math.max(3, Math.round(Math.abs(charge) * 1e6 * 1.0))); // converts C→µC, maps 0–40µC to 3–40 particles
+      const positive = charge > 0;
+      const rng = makeRng(Math.round(radius * 1000) + (side === 'inner' ? 0 : 1000));
+      return Array.from({ length: n }, () => ({
+        r: radius,
+        theta: rng() * Math.PI,
+        positive,
+      }));
+    }
+
+    function polar2cart(r, theta, cx, cy, scale) {
+      // theta=0 → left horizon, theta=π → right horizon (cross-section convention)
+      return {
+        x: cx + r * scale * Math.cos(Math.PI - theta),
+        y: cy - r * scale * Math.sin(theta),
+      };
+    }
+
+    function annularSectorPath(r1, r2, cx, cy, scale) {
+      const o0 = polar2cart(r2, 0,       cx, cy, scale);
+      const o1 = polar2cart(r2, Math.PI, cx, cy, scale);
+      const i0 = polar2cart(r1, Math.PI, cx, cy, scale);
+      const i1 = polar2cart(r1, 0,       cx, cy, scale);
+      const R2 = r2 * scale;
+      const R1 = r1 * scale;
+      if (r1 === 0) {
+        // sweep=1 (CW in SVG) from left to right → traces the upper arc (y < cy)
+        return `M ${cx} ${cy} L ${o0.x} ${o0.y} A ${R2} ${R2} 0 0 1 ${o1.x} ${o1.y} Z`;
+      }
+      return [
+        `M ${i1.x} ${i1.y}`,
+        `L ${o0.x} ${o0.y}`,
+        `A ${R2} ${R2} 0 0 1 ${o1.x} ${o1.y}`,  // outer: CW → upper arc
+        `L ${i0.x} ${i0.y}`,
+        `A ${R1} ${R1} 0 0 0 ${i1.x} ${i1.y}`,  // inner: CCW → upper arc backwards
+        'Z',
+      ].join(' ');
+    }
+
+    function createSVGEl(tag, attrs) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      return el;
+    }
+
+    function drawParticle(svg, px, py, positive) {
+      const g = createSVGEl('g', {});
+      g.appendChild(createSVGEl('circle', {
+        cx: px, cy: py, r: 5,
+        fill: positive ? '#e53935' : '#1e88e5',
+        stroke: 'white', 'stroke-width': '0.5',
+      }));
+      const t = createSVGEl('text', {
+        x: px, y: py + 4,
+        'text-anchor': 'middle',
+        'font-size': '8',
+        fill: 'white',
+        'pointer-events': 'none',
+      });
+      t.textContent = positive ? '+' : '−';
+      g.appendChild(t);
+      svg.appendChild(g);
+    }
+
+    function drawSVG(layers) {
+      const svgEl  = document.getElementById('svg-section');
+      const tooltip = document.getElementById('tooltip');
+      svgEl.innerHTML = '';
+
+      const W = svgEl.clientWidth  || 400;
+      const H = svgEl.clientHeight || 300;
+      const cx = W * 0.5;
+      const cy = H * 0.88; // origin near bottom so the semicircle opens upward
+
+      const R_total   = layers.length > 0 ? layers[layers.length - 1].r2 : 1;
+      const R_display = R_total * 1.25;
+      const scale     = Math.min(cx, cy * 0.9) / R_display;
+
+      // Exterior vacuum annulus
+      if (layers.length > 0) {
+        const extPath = annularSectorPath(R_total, R_display, cx, cy, scale);
+        svgEl.appendChild(createSVGEl('path', {
+          d: extPath,
+          fill: LAYER_COLORS.vacuum.fill,
+          stroke: LAYER_COLORS.vacuum.stroke,
+          'stroke-width': '1',
+        }));
+      }
+
+      // Draw layers outermost to innermost (painter's algorithm)
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const layer  = layers[i];
+        const colors = layerFill(layer);
+        const path   = annularSectorPath(layer.r1, layer.r2, cx, cy, scale);
+
+        const pathEl = createSVGEl('path', {
+          d: path,
+          fill: colors.fill,
+          stroke: colors.stroke,
+          'stroke-width': '1.5',
+          cursor: 'pointer',
+        });
+
+        pathEl.addEventListener('mouseenter', () => {
+          pathEl.setAttribute('stroke-width', '3');
+          const typeName = layer.type === 'vacuum' ? 'Vacío'
+                         : layer.type === 'insulator' ? 'Aislante'
+                         : 'Conductor';
+          let info = `Capa ${i + 1}: ${typeName}\nr₁ = ${layer.r1.toFixed(2)} m   r₂ = ${layer.r2.toFixed(2)} m`;
+          if (layer.type === 'insulator') info += `\nρ = ${(layer.rho ?? 0).toFixed(2)} C/m³`;
+          if (layer.type === 'conductor') info += `\nQ = ${((layer.Q ?? 0) * 1e6).toFixed(2)} µC`;
+          tooltip.textContent = info;
+          tooltip.style.display = 'block';
+        });
+        pathEl.addEventListener('mousemove', (e) => {
+          const rect = svgEl.parentElement.getBoundingClientRect();
+          tooltip.style.left = (e.clientX - rect.left + 12) + 'px';
+          tooltip.style.top  = (e.clientY - rect.top  + 12) + 'px';
+        });
+        pathEl.addEventListener('mouseleave', () => {
+          pathEl.setAttribute('stroke-width', '1.5');
+          tooltip.style.display = 'none';
+        });
+
+        svgEl.appendChild(pathEl);
+
+        // Particles
+        let particles = [];
+        if (layer.type === 'insulator') {
+          particles = insulatorParticles(layer);
+        } else if (layer.type === 'conductor') {
+          particles = [
+            ...conductorSurfaceParticles(layer.r1, layer.Q_inner_surface ?? 0, 'inner'),
+            ...conductorSurfaceParticles(layer.r2, layer.Q_outer_surface ?? 0, 'outer'),
+          ];
+        }
+        for (const p of particles) {
+          const pos = polar2cart(p.r, p.theta, cx, cy, scale);
+          drawParticle(svgEl, pos.x, pos.y, p.positive);
+        }
+      }
+
+      // Outer sphere boundary arc (thick)
+      if (layers.length > 0) {
+        const bo = polar2cart(R_total, 0,       cx, cy, scale);
+        const b1 = polar2cart(R_total, Math.PI, cx, cy, scale);
+        const Rb = R_total * scale;
+        svgEl.appendChild(createSVGEl('path', {
+          d: `M ${bo.x} ${bo.y} A ${Rb} ${Rb} 0 0 1 ${b1.x} ${b1.y}`,
+          fill: 'none',
+          stroke: '#111',
+          'stroke-width': '3',
+        }));
+      }
+
+      // Symmetry axis
+      svgEl.appendChild(createSVGEl('line', {
+        x1: cx - R_display * scale, y1: cy,
+        x2: cx + R_display * scale * 1.05, y2: cy,
+        stroke: '#888', 'stroke-width': '1', 'stroke-dasharray': '4,4',
+      }));
+
+      // Center dot
+      svgEl.appendChild(createSVGEl('circle', {
+        cx, cy, r: 3, fill: '#555',
+      }));
+    }
+
+    // ── CHART RENDERER ──────────────────────────────────────────────
+
+    /** Chart.js plugin: draws colored vertical background bands per layer */
+    const layerBandPlugin = {
+      id: 'layerBands',
+      beforeDraw(chart) {
+        const { ctx, chartArea: { top, bottom }, scales } = chart;
+        const layers = _chartLayers;
+        if (!layers || layers.length === 0) return;
+        const R_total = layers[layers.length - 1].r2;
+
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        for (const layer of layers) {
+          const x1 = scales.x.getPixelForValue(layer.r1);
+          const x2 = scales.x.getPixelForValue(layer.r2);
+          ctx.fillStyle = layerFill(layer).fill;
+          ctx.fillRect(x1, top, x2 - x1, bottom - top);
+        }
+        // Exterior vacuum band
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(
+          scales.x.getPixelForValue(R_total), top,
+          scales.x.getPixelForValue(scales.x.max) - scales.x.getPixelForValue(R_total),
+          bottom - top
+        );
+        // Sphere outer boundary vertical line
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        const xBoundary = scales.x.getPixelForValue(R_total);
+        ctx.moveTo(xBoundary, top);
+        ctx.lineTo(xBoundary, bottom);
+        ctx.stroke();
+        ctx.restore();
+      },
+    };
+
+    let _chartLayers = [];
+    let _chart = null;
+
+    function initChart() {
+      const canvas = document.getElementById('chart-canvas');
+      // chartjs-plugin-zoom UMD auto-registers via Chart.register() at CDN load time.
+      // If migrating to a bundler: import zoomPlugin from 'chartjs-plugin-zoom'; Chart.register(zoomPlugin);
+      _chart = new Chart(canvas, {
+        type: 'line',
+        plugins: [layerBandPlugin],
+        data: {
+          datasets: [{
+            label: 'E(r)',
+            data: [],
+            borderColor: '#1a237e',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0,
+            fill: false,
+          }],
+        },
+        options: {
+          animation: false,
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: {
+              type: 'linear',
+              title: { display: true, text: 'Radio r (m)' },
+              min: 0,
+            },
+            y: {
+              title: { display: true, text: 'Campo eléctrico E (V/m)' },
+              ticks: {
+                callback: (v) => v.toExponential(2),
+              },
+            },
+          },
+          plugins: {
+            tooltip: {
+              mode: 'nearest',
+              axis: 'x',
+              intersect: false,
+              callbacks: {
+                label: (ctx) => `E = ${ctx.parsed.y.toExponential(3)} V/m`,
+                title: (items) => `r = ${Number(items[0].parsed.x).toFixed(4)} m`,
+              },
+            },
+            zoom: {
+              zoom: {
+                wheel: { enabled: true },
+                pinch: { enabled: true },
+                mode: 'xy',
+              },
+              pan: { enabled: true, mode: 'xy' },
+            },
+            legend: { display: false },
+          },
+        },
+      });
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        _chart.resetZoom();
+      });
+    }
+
+    function updateChart(layers) {
+      if (!_chart) return;
+      const curve   = generateCurve(layers);
+      const R_total = layers.length > 0 ? layers[layers.length - 1].r2 : 1;
+      const R_max   = R_total * 1.5;
+
+      _chart.data.datasets[0].data = curve.map(p => ({ x: p.r, y: p.E }));
+      _chartLayers = layers;
+      _chart.options.scales.x.max   = R_max;
+      _chart.update('none');
+    }
+
+    // ── CONTROLS & WIRING ───────────────────────────────────────────
+
+    function readLayerValues() {
+      const cards = document.querySelectorAll('.layer-card');
+      return Array.from(cards).map(card => ({
+        type:      card.querySelector('.layer-type').value,
+        thickness: Number(card.querySelector('.thickness').value),
+        rho:       Number(card.querySelector('.rho').value),
+        Q:         Number(card.querySelector('.Q-charge').value) * 1e-6,
+      }));
+    }
+
+    function buildLayerCards(n) {
+      const container = document.getElementById('layer-cards');
+      const existing  = readLayerValues();
+      container.innerHTML = '';
+
+      for (let i = 0; i < n; i++) {
+        const prev = existing[i] || { type: 'vacuum', thickness: 1, rho: 0, Q: 0 };
+        const card = document.createElement('div');
+        card.className = 'layer-card';
+
+        const typeId      = `type-${i}`;
+        const thickId     = `thick-${i}`;
+        const rhoId       = `rho-${i}`;
+        const qId         = `q-${i}`;
+        const thickValId  = `thick-val-${i}`;
+        const rhoValId    = `rho-val-${i}`;
+        const qValId      = `q-val-${i}`;
+
+        const rhoDisplay  = (prev.rho ?? 0).toFixed(2);
+        const qDisplay    = ((prev.Q ?? 0) * 1e6).toFixed(1);
+        const typeVacuum  = prev.type === 'vacuum'    ? 'selected' : '';
+        const typeIns     = prev.type === 'insulator' ? 'selected' : '';
+        const typeCond    = prev.type === 'conductor' ? 'selected' : '';
+
+        card.innerHTML = `
+          <h3>Capa ${i + 1}</h3>
+          <label for="${typeId}">Tipo:</label>
+          <select id="${typeId}" class="layer-type">
+            <option value="vacuum"    ${typeVacuum}>Vacío</option>
+            <option value="insulator" ${typeIns}>Aislante</option>
+            <option value="conductor" ${typeCond}>Conductor</option>
+          </select>
+          <div class="slider-row">
+            <label for="${thickId}">Grosor: <span id="${thickValId}" class="val">${Number(prev.thickness).toFixed(1)}</span> m</label>
+            <input type="range" id="${thickId}" class="thickness" min="0.1" max="5" step="0.1" value="${prev.thickness}">
+          </div>
+          <div class="slider-row rho-row" style="display:${prev.type === 'insulator' ? 'flex' : 'none'}; flex-direction:column;">
+            <label for="${rhoId}">ρ: <span id="${rhoValId}" class="val">${rhoDisplay}</span> C/m³</label>
+            <input type="range" id="${rhoId}" class="rho" min="-10" max="10" step="0.1" value="${prev.rho ?? 0}">
+          </div>
+          <div class="slider-row Q-row" style="display:${prev.type === 'conductor' ? 'flex' : 'none'}; flex-direction:column;">
+            <label for="${qId}">Q: <span id="${qValId}" class="val">${qDisplay}</span> µC</label>
+            <input type="range" id="${qId}" class="Q-charge" min="-100" max="100" step="1" value="${(prev.Q ?? 0) * 1e6}">
+          </div>
+        `;
+
+        const typeSelect = card.querySelector('.layer-type');
+        const rhoRow     = card.querySelector('.rho-row');
+        const qRow       = card.querySelector('.Q-row');
+
+        typeSelect.addEventListener('change', () => {
+          rhoRow.style.display = typeSelect.value === 'insulator' ? 'flex' : 'none';
+          qRow.style.display   = typeSelect.value === 'conductor' ? 'flex' : 'none';
+          update();
+        });
+
+        const thickSlider = card.querySelector('.thickness');
+        thickSlider.addEventListener('input', () => {
+          document.getElementById(thickValId).textContent = Number(thickSlider.value).toFixed(1);
+          update();
+        });
+
+        const rhoSlider = card.querySelector('.rho');
+        rhoSlider.addEventListener('input', () => {
+          document.getElementById(rhoValId).textContent = Number(rhoSlider.value).toFixed(2);
+          update();
+        });
+
+        const qSlider = card.querySelector('.Q-charge');
+        qSlider.addEventListener('input', () => {
+          document.getElementById(qValId).textContent = Number(qSlider.value).toFixed(1);
+          update();
+        });
+
+        container.appendChild(card);
+      }
+    }
+
+    function debounce(fn, ms) {
+      let timer;
+      return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
+    }
+
+    /** Converts a positive integer to Unicode subscript digits: 1→'₁', 12→'₁₂' */
+    function toSub(n) {
+      return String(n).split('').map(c => '₀₁₂₃₄₅₆₇₈₉'[c]).join('');
+    }
+
+    /**
+     * Renders the symbolic E(r) expression for each layer region into #equations.
+     * Uses letter variables (ρₖ, Qₖ, rₖ) — no numerical substitution.
+     */
+    function buildEquations(layers) {
+      const el = document.getElementById('equations');
+      if (!el) return;
+      if (layers.length === 0) { el.innerHTML = ''; return; }
+
+      // qEnc[i] = HTML string of symbolic Q_enc at entry of layers[i]
+      const qEnc = ['0'];
+      for (let i = 0; i < layers.length; i++) {
+        const layer = layers[i];
+        const k     = i + 1;
+        const prev  = qEnc[i];
+        let contrib = '';
+        if (layer.type === 'insulator') {
+          const r1s = i === 0 ? '0' : `r<sub>${toSub(i)}</sub>`;
+          const r2s = `r<sub>${toSub(k)}</sub>`;
+          contrib = `(4π/3)ρ<sub>${toSub(k)}</sub>(${r2s}<sup>3</sup>−${r1s}<sup>3</sup>)`;
+        } else if (layer.type === 'conductor') {
+          contrib = `Q<sub>${toSub(k)}</sub>`;
+        }
+        qEnc.push(contrib ? (prev === '0' ? contrib : `${prev} + ${contrib}`) : prev);
+      }
+
+      let html = '<h2>Solución analítica</h2>';
+
+      for (let i = 0; i < layers.length; i++) {
+        const layer = layers[i];
+        const k     = i + 1;
+        const rIn   = i === 0 ? '0' : `r<sub>${toSub(i)}</sub>`;
+        const rOut  = `r<sub>${toSub(k)}</sub>`;
+        const Qin   = qEnc[i];
+        const typeName = layer.type === 'vacuum'    ? 'Vacío'
+                       : layer.type === 'insulator' ? 'Aislante'
+                       : 'Conductor';
+
+        let formula;
+        if (layer.type === 'conductor') {
+          formula = 'E = 0';
+        } else if (layer.type === 'vacuum') {
+          formula = Qin === '0'
+            ? 'E = 0'
+            : `E(r) = ${Qin} / (4πε₀r²)`;
+        } else { // insulator
+          // General form: E(r) = [Q_enc + (4π/3)ρ_k(r³−r_in³)] / (4πε₀r²)
+          // When Q_enc=0 and r_in=0: simplifies to E(r) = ρ_k·r / (3ε₀)
+          const rho  = `ρ<sub>${toSub(k)}</sub>`;
+          const r1s  = i === 0 ? '0' : `r<sub>${toSub(i)}</sub>`;
+          const rPow = `(r<sup>3</sup>−${r1s}<sup>3</sup>)`;
+          if (Qin === '0' && i === 0) {
+            // Simplest case: solid insulator starting at origin
+            formula = `E(r) = ${rho}·r / (3ε₀)`;
+          } else if (Qin === '0') {
+            formula = `E(r) = ${rho}·${rPow} / (3ε₀r²)`;
+          } else {
+            formula = `E(r) = [${Qin} + (4π/3)${rho}·${rPow}] / (4πε₀r²)`;
+          }
+        }
+
+        html += `<div class="eq-block">`;
+        html += `<span class="eq-range">${rIn} &lt; r &lt; ${rOut}</span>`;
+        html += `<span class="eq-type">(${typeName})</span><br>`;
+        html += `<span class="eq-formula">${formula}</span>`;
+        html += `</div>`;
+      }
+
+      // Exterior region
+      const Qtot  = qEnc[layers.length];
+      const rLast = `r<sub>${toSub(layers.length)}</sub>`;
+      html += `<div class="eq-block">`;
+      html += `<span class="eq-range">r &gt; ${rLast}</span>`;
+      html += `<span class="eq-type">(Exterior)</span><br>`;
+      html += `<span class="eq-formula">${Qtot === '0' ? 'E = 0' : `E(r) = ${Qtot} / (4πε₀r²)`}</span>`;
+      html += `</div>`;
+
+      el.innerHTML = html;
+    }
+
+    function update() {
+      const layers = computeLayers(readLayerValues());
+      drawSVG(layers);
+      updateChart(layers);
+      buildEquations(layers);
+    }
+
+    // Initialize
+    initChart();
+
+    const numLayersInput = document.getElementById('num-layers');
+    numLayersInput.addEventListener('change', () => {
+      const n = Math.min(10, Math.max(1, parseInt(numLayersInput.value, 10) || 1));
+      numLayersInput.value = n;
+      buildLayerCards(n);
+      update();
+    });
+
+    buildLayerCards(parseInt(numLayersInput.value, 10));
+    update();
+
+    window.addEventListener('resize', debounce(update, 150));
+</script>
+</body>
+</html>
